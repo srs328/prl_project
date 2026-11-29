@@ -39,9 +39,9 @@ dependencies = [
     "tifffile",
 
     # Deep learning
-    "torch>=2.8",
+    "torch>=2.8,<2.10",
     "torchvision",
-    "monai>=1.6",
+    "monai>=1.5.2",
     "einops",
     "pytorch-ignite",
     "tensorboard",
