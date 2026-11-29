@@ -108,8 +108,10 @@ class Subject:
 
 # TODO Remove PreprocessingConfig and AlgoConfig as necessary attributes
 #   These should be the purview of Experiment only
+#   
 #   TODO Remove default images and expand; only default will be prl and lesion prefixes
 #       prl and lesion prefix defaults can be overridable
+
 class Dataset:
     """Represents a named dataset with fixed subjects and fold assignments.
 

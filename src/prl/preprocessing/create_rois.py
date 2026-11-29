@@ -186,26 +186,26 @@ def prepare_rois(subid, suffix, prl_df, expand_xy, expand_z, data_root, dry_run=
         lesion_out = output_path / f"lesion_xy{expand_xy}_z{expand_z}.nii.gz"
         run_if_missing(lesion_out, f"fslroi {lesion_in} {lesion_out} {box}", dry_run=dry_run)
         
-        lesion_pmap_in = ensure_pmap(subject_root, dry_run=dry_run)
-        lesion_pmap_out = output_path / f"lesion_pmap_xy{expand_xy}_z{expand_z}.nii.gz"
-        run_if_missing(lesion_pmap_out, f"fslroi {lesion_pmap_in} {lesion_pmap_out} {box}", dry_run=dry_run)
+        # lesion_pmap_in = ensure_pmap(subject_root, dry_run=dry_run)
+        # lesion_pmap_out = output_path / f"lesion_pmap_xy{expand_xy}_z{expand_z}.nii.gz"
+        # run_if_missing(lesion_pmap_out, f"fslroi {lesion_pmap_in} {lesion_pmap_out} {box}", dry_run=dry_run)
 
         ring_in = ensure_ring_seg(subject_root, suffix=suffix, dry_run=dry_run)
         ring_basename = ring_in.name.removesuffix(".nii.gz")
         ring_outname = f"{ring_basename}_xy{expand_xy}_z{expand_z}.nii.gz"
 
-        ring_mask_in = ensure_ring_mask_seg(subject_root, suffix=suffix, dry_run=dry_run)
-        ring_mask_basename = ring_mask_in.name.removesuffix(".nii.gz")
-        ring_mask_outname = f"{ring_mask_basename}_xy{expand_xy}_z{expand_z}.nii.gz"
+        # ring_mask_in = ensure_ring_mask_seg(subject_root, suffix=suffix, dry_run=dry_run)
+        # ring_mask_basename = ring_mask_in.name.removesuffix(".nii.gz")
+        # ring_mask_outname = f"{ring_mask_basename}_xy{expand_xy}_z{expand_z}.nii.gz"
 
         if index in prl_labels:
-            ring_mask_out = output_path / ring_mask_outname
-            run_if_missing(
-                ring_mask_out,
-                f"fslroi {ring_mask_in} {ring_mask_out} {box}",
-                dry_run=dry_run,
-                verbose=True,
-            )
+            # ring_mask_out = output_path / ring_mask_outname
+            # run_if_missing(
+            #     ring_mask_out,
+            #     f"fslroi {ring_mask_in} {ring_mask_out} {box}",
+            #     dry_run=dry_run,
+            #     verbose=True,
+            # )
 
             ring_out = output_path / ring_outname
             run_if_missing(
