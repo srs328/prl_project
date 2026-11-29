@@ -189,8 +189,6 @@ class Dataset:
             lines = f.readlines()
             for line in lines[1:]:
                 subid, initials = line.strip().split(",")
-                if len(initials) > 1 and initials[0] != "_":
-                    initials = "_" + initials
                 result[int(subid)] = initials
         return result
 
@@ -231,9 +229,8 @@ class Dataset:
 
     def get_rater_suffix(self, subid) -> str:
         initials = self.rater_initials.get(subid, "")
-        # I moved the normalization below to the rater_initials cached property
-        # if len(initials) > 1 and initials[0] != "_":
-        #     initials = "_" + initials
+        if len(initials) > 1 and initials[0] != "_":
+            initials = "_" + initials
         return initials
 
     # this should be updated to use the DatalistEntry basemodel. then it can add the additional columns, maybe
