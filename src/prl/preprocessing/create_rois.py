@@ -220,7 +220,7 @@ def prepare_rois(subid, suffix, prl_df, expand_xy, expand_z, data_root, dry_run=
             except Exception:
                 logger.error("FAILED")
                 logger.error(f"{lesion_out} {ring_out} {final_prl_path}")
-                command(f"rm {final_prl_path}")
+                # command(f"rm {final_prl_path}")
                 raise
 
 
