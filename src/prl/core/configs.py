@@ -185,7 +185,7 @@ class AlgoConfig:
             "dataset_name": dataset.name,
             "prl_df": str(dataset.prl_df_path),
             "subjects": str(dataset.subjects_path),
-            "suffix_to_use": str(dataset.suffix_to_use_path),
+            "suffix_to_use": str(dataset.rater_initials_file),
             "expand_xy": preprocess.expand_xy,
             "expand_z": preprocess.expand_z,
             "images": list(preprocess.images),

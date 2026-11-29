@@ -65,6 +65,9 @@ def prepare_training_data(datalist_template_path, data_root, images,
                 f"bash {CONCAT_SH} {image_stack} {input_images_arg}",
             )
             a_case["image"] = str(image_stack)
+            
+            if a_case["label"][-1] != "_":
+                a_case["label"] = a_case["label"] + "_"
             a_case["label"] = str(
                 data_root / (a_case["label"] + f"{bbox_suffix}.nii.gz")
             )
