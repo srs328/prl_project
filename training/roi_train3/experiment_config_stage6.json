@@ -1,6 +1,6 @@
 {
   "train_home": "${PROJECT_ROOT}/training",
-  "dataset_name": "roi_train2",
+  "dataset_name": "roi_train3",
   "experiment_name": "stage6_sweep_dicece_wts",
   "base_label_config": "label_config.jsonc",
   "base_monai_config": "monai_config.jsonc",
