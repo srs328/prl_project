@@ -2,19 +2,19 @@ name: roi_train3
 
 # Data identity
 subjects: subjects.txt
-suffix_to_use: labels_to_use.csv
+rater_initials: ${PWD}/rater_to_use.csv
 prl_df: ${PWD}/prl_reference.csv
 # Fold/split config (used once to create datalist_template.json)
 n_folds: 5
 test_split: 0.2
 
 defaults:
+  prl_label_prefix: prl_label
   # Preprocessing defaults (overridable by ExperimentGrid)
   preprocessing:
     images: [flair, phase]
     expand_xy: 20
     expand_z: 2
-    prl_label_prefix: prl_label
 
   # Training defaults (overridable per-experiment)
   training:

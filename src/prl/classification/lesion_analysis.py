@@ -442,7 +442,7 @@ def analyze_prl_case(
         )
         return None
 
-    index_volume, boxes = _load_subject_geometry(dataset.subject(subid))
+    index_volume, boxes = _load_subject_geometry(dataset.get_subject(subid))
     index_crop = crop_from_volume(index_volume, boxes[lesion_index])
     lesion_stats = {"subid": subid, "lesion_index": lesion_index}
     lesion_data = lesion_stats.copy()

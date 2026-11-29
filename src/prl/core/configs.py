@@ -46,7 +46,6 @@ class PreprocessingConfig:
     images: tuple[str, ...] = attrs.field(
         default=("flair", "phase"), converter=_normalize_images,
     )
-    prl_label_prefix: str = attrs.field(default="prl_label")
     processes: int | None = None  # None = sequential
     dry_run: bool = False
 

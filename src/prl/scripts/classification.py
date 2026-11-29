@@ -30,4 +30,4 @@ expand_z: int = experiment.preprocess_config.expand_z
 images: tuple[str, ...] = experiment.preprocess_config.images
 
 inference_dataset = Dataset("inference_dataset")
-inference_dataset.create_datalist()
+inference_dataset.create_datalist_template()

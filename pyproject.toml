@@ -12,6 +12,7 @@ dependencies = [
     "attrs",
     "click",
     "loguru",
+    "pydantic",
     "rich>=15.0.0",
     "requests",
     "tqdm",

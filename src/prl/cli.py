@@ -86,7 +86,7 @@ def preprocess(
         config = attrs.evolve(config, **overrides)
 
     # Create datalist template (Dataset responsibility — fold assignments)
-    ds.create_datalist(rebuild=rebuild_datalist)
+    ds.create_datalist_template(rebuild=rebuild_datalist)
 
     # Create ROIs and prepare data (Experiment responsibility)
     exp = Experiment(ds, config, ds.default_training, run_dir=Path("."))

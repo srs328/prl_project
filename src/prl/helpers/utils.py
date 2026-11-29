@@ -1,16 +1,21 @@
-import numpy as np
-import nibabel as nib
 import os
-from pathlib import Path
-import pandas as pd
 import pickle
+from pathlib import Path
+
+from typing import TYPE_CHECKING
+
+import nibabel as nib
+import numpy as np
+import pandas as pd
 from sklearn.model_selection import BaseCrossValidator
 
+if TYPE_CHECKING:
+    import numpy.typing as npt
 
 def dice_score(seg1: os.PathLike | np.ndarray, seg2: os.PathLike | np.ndarray,
                seg1_val: int = 1, seg2_val: int = 1):
     """Compute Dice coefficient between two segmentations for specified label indices"""
-    if isinstance(seg1, str) or isinstance(seg1, os.PathLike):
+    if isinstance(seg1, (str, os.PathLike)):
         seg1 = nib.load(seg1).get_fdata()
         seg2 = nib.load(seg2).get_fdata()
     intersection = np.sum((seg1 == seg1_val) & (seg2 == seg2_val))
@@ -48,6 +53,147 @@ def cached(path, compute, *args, rebuild=False, **kwargs):
         pickle.dump(result, f, protocol=pickle.HIGHEST_PROTOCOL)
     tmp.replace(path)
     return result
+
+
+def assign_monai_splits_evenly(
+    lesion_count_table: list[tuple[int, int, int]],
+    test_frac: float,
+    n_folds: int
+) -> dict[int, list[int]]:
+    """
+    Lesion count table should have columns ("subid", "PRL Count", "Lesion Count")
+    Return: fold assignments as {fold: subid_list}
+    """
+    from itertools import combinations
+    rng = np.random.default_rng(42)
+
+    # --------------------------------------------------
+    # Stage 1: Select test subjects
+    # --------------------------------------------------
+
+    n_subjects = len(lesion_count_table)
+    n_test_subjects = round(n_subjects * test_frac)
+
+    total_prls = sum(s[1] for s in lesion_count_table)
+    total_lesions = sum(s[2] for s in lesion_count_table)
+
+    target_test_prls = total_prls * test_frac
+    target_test_lesions = total_lesions * test_frac
+
+    # Exhaustive search is feasible for ~24 subjects.
+    best_score = float("inf")
+    best_indices = None
+
+    for indices in combinations(range(n_subjects), n_test_subjects):
+        test_prls = sum(lesion_count_table[i][1] for i in indices)
+        test_lesions = sum(lesion_count_table[i][2] for i in indices)
+
+        score = (
+            3.0 * ((test_prls - target_test_prls) / max(target_test_prls, 1))**2
+            + 1.0 * ((test_lesions - target_test_lesions) / max(target_test_lesions, 1))**2
+        )
+
+        if score < best_score:
+            best_score = score
+            best_indices = set(indices)
+
+    test_subjects = [
+        s[0] for i, s in enumerate(lesion_count_table)
+        if i in best_indices
+    ]
+
+    train_subject_count_table = [
+        s for i, s in enumerate(lesion_count_table)
+        if i not in best_indices
+    ]
+
+    # --------------------------------------------------
+    # Stage 2: Assign training folds
+    # --------------------------------------------------
+    def subject_counts(subject):
+        """Return counts in order: PRLs, subjects, non-PRL lesions."""
+        return np.array([
+            subject[1],
+            1,
+            subject[2],
+        ], dtype=float)
+
+
+    def imbalance_score(loads, targets, weights):
+        """
+        Weighted sum of squared relative deviations from targets.
+        loads is nFold x 3 with running (nPRL, nSub, nLesion) counts for each fold
+        targets is 3 x 1 with total (nPRL, nSub, nLesion) / nFold
+        weights is 3 x 1
+        """
+        return np.sum(
+            weights * ((loads - targets) / targets)**2,
+            axis=1
+        )
+
+    def assign_folds(
+        subjects,
+        n_folds,
+        rng,
+        weights=(3.0, 2.0, 1.0),
+        n_restarts=200,
+    ) -> dict[int, list[int]]:
+        weights = np.asarray(weights, dtype=float)
+
+        counts = np.array([
+            subject_counts(s) for s in subjects
+        ])
+
+        targets = np.maximum(counts.sum(axis=0) / n_folds, 1.0)
+
+        best_score = np.inf
+        best_folds = None
+
+        for _ in range(n_restarts):
+
+            ordered_subjects = list(subjects)
+            rng.shuffle(ordered_subjects)
+            ordered_subjects.sort(
+                key=lambda s: s[1],
+                reverse=True,
+            )
+
+            folds = [[] for _ in range(n_folds)]
+            loads = np.zeros((n_folds, 3))
+
+            for subject in ordered_subjects:
+                contribution = subject_counts(subject)
+                scores = (
+                    imbalance_score(loads+contribution, targets, weights)
+                    - imbalance_score(loads, targets, weights)
+                )
+
+                k = int(np.argmin(scores))
+
+                folds[k].append(subject[0])
+                loads[k] += contribution
+
+            score = np.sum(imbalance_score(loads, targets, weights))
+
+            if score < best_score:
+                best_score = score
+                best_folds = folds
+
+        return {
+            k: group for k, group in enumerate(best_folds)
+        }
+
+
+    weights = (3.0, 2.0, 1.0)
+
+    train_fold_subjects = assign_folds(
+        train_subject_count_table,
+        n_folds,
+        rng,
+        weights=weights,
+    )
+
+    return {-1: test_subjects, **train_fold_subjects}
 
 
 def assign_prl_folds(

@@ -36,7 +36,7 @@ subjects = dataset.subjects
 # for subid in subject_sessions:
 for subid in tqdm(subjects[:2], total=len(subjects), desc="Processing subjects", unit="subject"):
     logger.info(f"Starting subject {subid}")
-    subject = dataset.subject(subid)
+    subject = dataset.get_subject(subid)
 
     work_dir = subject.dir
 

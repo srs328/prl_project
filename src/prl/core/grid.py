@@ -115,7 +115,7 @@ class ExperimentGrid:
                         run_dir=Path("."),  # placeholder, not used
                     )
                     tmp_exp.create_rois()
-                    self.dataset.create_datalist()
+                    self.dataset.create_datalist_template()
                     tmp_exp.prepare_data()
 
         manifest = {}

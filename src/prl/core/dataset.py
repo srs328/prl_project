@@ -8,26 +8,30 @@ for path lookups.
 
 from __future__ import annotations
 
-from collections import defaultdict
-import os
-import re
-import random
 import json
-import pandas as pd
-import numpy as np
-from pathlib import Path
+import os
+import random
+import re
+from collections import defaultdict
 from functools import cached_property
 from math import floor
+from pathlib import Path
 
+import numpy as np
+import pandas as pd
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from loguru import logger
 
+from ..helpers import assign_monai_splits_evenly
 from ..helpers.paths import (
-    PROJECT_ROOT, DATA_ROOT, TRAIN_ROOT,
+    DATA_ROOT,
+    PROJECT_ROOT,
+    TRAIN_ROOT,
     load_config,
 )
-from .configs import PreprocessingConfig, AlgoConfig
+from .configs import AlgoConfig, PreprocessingConfig
 
-#TODO: this isnt set up for subjects with multiple sessions since Dataset assumes one sesid per subid
+# TODO: this isnt set up for subjects with multiple sessions since Dataset assumes one sesid per subid
 
 random.seed(42)
 
@@ -35,6 +39,77 @@ DEFAULT_EXPAND_XY = 20
 DEFAULT_EXPAND_Z = 2
 DEFAULT_IMAGES = ["flair", "phase"]
 
+
+# TODO this class is representative of what i want to do in the next refactor
+# this model can represent a real case or a template case since for now Im using templates
+#   So labels and images dont need to be real paths
+#   Later I could do away with this template approach, once I have more robust manifest tracking
+#  /Projects/prl_pipeline-v2/src/prl_pipeline contains a starting point for a refatored approach
+class DatalistAbstractEntry(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
+    subid: int
+    lesion_index: int
+    label: os.PathLike
+    image: os.PathLike
+    case_type: str
+    fold: int
+
+
+class Subject:
+    """Lightweight handle for a single subject's paths and data.
+
+    Provides easy access to subject-level files and filtered cases
+    without loading everything upfront.
+    """
+
+    def __init__(self, subid: int, dataset: Dataset):
+        self.subid = subid
+        self.dataset = dataset
+        self.session = dataset.get_subject_session(subid)
+        self.dir = dataset.data_root / self.session
+
+    @cached_property
+    def bounding_boxes(self) -> list[tuple[int, list[int]]]:
+        """Parse bounding boxes for this subject at the dataset's expansion params."""
+        bbox_file = (
+            self.dir / f"lstai_bounding_boxes_{self.dataset.preprocess.suffix}.txt"
+        )
+        bounding_boxes = []
+        with open(bbox_file) as f:
+            for line in f:
+                parts = line.split()
+                index = int(parts[0])
+                coords = list(map(int, parts[1:]))
+                bounding_boxes.append((index, coords))
+        return bounding_boxes
+
+    @property
+    def cases(self) -> pd.DataFrame:
+        """All cases for this subject from the dataset."""
+        return self.dataset.cases.loc[self.subid]
+
+    def load_nifti(self, name: str):
+        """Load a top-level NIfTI from the subject directory.
+
+        Args:
+            name: Filename stem (e.g. 'flair', 'phase', 'lstai_lesion_index').
+                  '.nii.gz' is appended if not present.
+        """
+        import nibabel as nib
+
+        if not name.endswith(".nii.gz"):
+            name = f"{name}.nii.gz"
+        return nib.load(str(self.dir / name))
+
+    def __repr__(self) -> str:
+        return f"Subject({self.subid}, dir='{self.dir.name}')"
+
+
+# TODO Remove PreprocessingConfig and AlgoConfig as necessary attributes
+#   These should be the purview of Experiment only
+#   TODO Remove default images and expand; only default will be prl and lesion prefixes
+#       prl and lesion prefix defaults can be overridable
 class Dataset:
     """Represents a named dataset with fixed subjects and fold assignments.
 
@@ -53,11 +128,9 @@ class Dataset:
         self.name = name
         config = Dataset.load_config(name)
         self.train_home = config.get("train_home", PROJECT_ROOT / "training")
-        self.dataset_home = config.get("dataset_home",
-                                       PROJECT_ROOT / "training" / name)
+        self.dataset_home = config.get("dataset_home", PROJECT_ROOT / "training" / name)
         self.work_home = config.get("work_home", TRAIN_ROOT / name)
         self.data_root = Path(config.get("data_root", DATA_ROOT))
-
         self._config = config
 
         self.n_folds = config["n_folds"]
@@ -65,19 +138,16 @@ class Dataset:
         self.prl_df_path = Path(config.get("prl_df", None))
         self.subjects_path = Path(config["subjects"])
 
-        if config["suffix_to_use"] is not None:
-            self.suffix_to_use_path = Path(config["suffix_to_use"])
-        else:
-            self.suffix_to_use_path = None
+        self.rater_initials_file = config.get("rater_initials")
 
         # Parse defaults
         defaults = config.get("defaults", {})
+        self.prl_label_prefix = defaults.get("prl_label_prefix", "prl_label")
         preprocess_defaults = defaults.get("preprocessing", {})
         self.default_preprocess = PreprocessingConfig(
             images=preprocess_defaults.get("images", DEFAULT_IMAGES),
             expand_xy=preprocess_defaults.get("expand_xy", DEFAULT_EXPAND_XY),
             expand_z=preprocess_defaults.get("expand_z", DEFAULT_EXPAND_Z),
-            prl_label_prefix=preprocess_defaults.get("prl_label_prefix", "prl_label")
         )
         training_defaults = defaults.get("training", {})
         if training_defaults is None:
@@ -100,7 +170,7 @@ class Dataset:
         if self.prl_df_path is None:
             return None
         prl_df = pd.read_csv(self.prl_df_path, index_col="subid")
-        prl_df['date_mri'] = prl_df['date_mri'].astype("Int64")
+        prl_df["date_mri"] = prl_df["date_mri"].astype("Int64")
         return prl_df
 
     @cached_property
@@ -109,15 +179,17 @@ class Dataset:
             return [int(line.strip()) for line in f.readlines()]
 
     @cached_property
-    def suffix_to_use(self) -> dict[int, str]:
+    def rater_initials(self) -> dict[int, str]:
         result = {}
-        if self.suffix_to_use_path is None:
+        if self.rater_initials_file is None:
             return result
-        with open(self.suffix_to_use_path, "r") as f:
+        with open(self.rater_initials_file, "r") as f:
             lines = f.readlines()
             for line in lines[1:]:
-                subid, suffix = line.strip().split(",")
-                result[int(subid)] = suffix
+                subid, initials = line.strip().split(",")
+                if len(initials) > 1 and initials[0] != "_":
+                    initials = "_" + initials
+                result[int(subid)] = initials
         return result
 
     # --- Datalist ---
@@ -128,8 +200,15 @@ class Dataset:
 
     @cached_property
     def datalist_template(self) -> dict:
-        with open(self.datalist_template_path, 'r') as f:
+        if not self.datalist_template_path.exists():
+            logger.debug(
+                f"Datalist template {self.datalist_template_path!r} does not yet exist"
+            )
+            self.create_datalist_template(rebuild=False)
+
+        with open(self.datalist_template_path, "r") as f:
             datalist_template = json.load(f)
+
         return datalist_template
 
     # --- Cases DataFrame ---
@@ -148,6 +227,15 @@ class Dataset:
         """
         return self._build_cases_df()
 
+    def get_rater_suffix(self, subid) -> str:
+        initials = self.rater_initials.get(subid, "")
+        # I moved the normalization below to the rater_initials cached property
+        # if len(initials) > 1 and initials[0] != "_":
+        #     initials = "_" + initials
+        return initials
+
+    # this should be updated to use the DatalistEntry basemodel. then it can add the additional columns, maybe
+    # using another pydatic model like `DatalistCase`
     def _build_cases_df(self) -> pd.DataFrame:
         template = self.datalist_template
         cfg = self.preprocess
@@ -159,28 +247,32 @@ class Dataset:
         # Testing cases
         for item in template.get("testing", []):
             case_dir = self.data_root / item["image"]
-            rows.append({
-                "subid": item["subid"],
-                "lesion_index": item["lesion_index"],
-                "split": "testing",
-                "case_type": _resolve_case_type(item["label"]),
-                "image": case_dir / f"{image_prefix}{bbox_suffix}.nii.gz",
-                "label": self.data_root / f"{item['label']}{bbox_suffix}.nii.gz",
-                "subject_dir": case_dir.parent,
-            })
+            rows.append(
+                {
+                    "subid": item["subid"],
+                    "lesion_index": item["lesion_index"],
+                    "split": "testing",
+                    "case_type": _resolve_case_type(item["label"]),
+                    "image": case_dir / f"{image_prefix}{bbox_suffix}.nii.gz",
+                    "label": self.data_root / f"{item['label']}{bbox_suffix}.nii.gz",
+                    "subject_dir": case_dir.parent,
+                }
+            )
 
         # Training cases (have a fold number)
         for item in template.get("training", []):
             case_dir = self.data_root / item["image"]
-            rows.append({
-                "subid": item["subid"],
-                "lesion_index": item["lesion_index"],
-                "split": f"fold{item['fold']}",
-                "case_type": _resolve_case_type(item["label"]),
-                "image": case_dir / f"{image_prefix}{bbox_suffix}.nii.gz",
-                "label": self.data_root / f"{item['label']}{bbox_suffix}.nii.gz",
-                "subject_dir": case_dir.parent,
-            })
+            rows.append(
+                {
+                    "subid": item["subid"],
+                    "lesion_index": item["lesion_index"],
+                    "split": f"fold{item['fold']}",
+                    "case_type": _resolve_case_type(item["label"]),
+                    "image": case_dir / f"{image_prefix}{bbox_suffix}.nii.gz",
+                    "label": self.data_root / f"{item['label']}{bbox_suffix}.nii.gz",
+                    "subject_dir": case_dir.parent,
+                }
+            )
 
         df = pd.DataFrame(rows)
         if not df.empty:
@@ -189,16 +281,41 @@ class Dataset:
 
     # --- Subject lookup ---
 
-    def subject_session(self, subid) -> str:
+    def get_subject_session(self, subid) -> str:
         return f"sub{subid}-{self.prl_df.loc[subid, 'date_mri']}"
 
-    def subject(self, subid) -> Subject:
+    def get_subject(self, subid) -> Subject:
         """Get a Subject handle for a given subject ID."""
         return Subject(subid, self)
 
-    # --- Datalist creation ---
+    def _make_template_datalist_entry(
+        self, lesion_folder: str, subid: int, lesion_index: int, case_type: str, fold: int
+    ) -> DatalistAbstractEntry:
+        """If I want to add extra metadata for each entry, I can edit this"""
+        label_prefix = "lesion_"
+        if case_type == "PRL":
+            label_prefix = self.prl_label_prefix + self.get_rater_suffix(subid)
+        rel = lesion_folder.relative_to(self.data_root)
+        label = rel / label_prefix
+        image = f"{rel}/"
 
-    def create_datalist(self, rebuild: bool = False) -> Path | None:
+        return DatalistAbstractEntry(
+            subid=subid,
+            lesion_index=lesion_index,
+            label=label,
+            image=image,
+            case_type=case_type,
+            fold=fold,
+        )
+
+    # --- Datalist creation ---
+    # TODO Refactor this so it takes an assignment function as argument, and I can define mine in helpers
+    #   The current implementation can be the default. Refactor the logic so this can use
+    #   a common interface and expect e.g a list of test subids and a dict with fold keys and subid lists
+    #   or similar
+    def create_datalist_template(
+            self, assignment_func=assign_monai_splits_evenly, rebuild: bool = False
+        ) -> Path | None:
         """Create datalist_template.json with stratified fold assignments.
 
         Idempotent unless rebuild=True. The template is image-agnostic —
@@ -214,16 +331,14 @@ class Dataset:
         if output_path.exists() and not rebuild:
             logger.info(f"{output_path} exists; use rebuild=True to replace it")
             return None
-
-        # Normalize suffix dict: ensure leading underscore
-        suffix_to_use = dict(self.suffix_to_use)  # copy
-        for k, suffix in suffix_to_use.items():
-            if len(suffix) > 1 and suffix[0] != "_":
-                suffix_to_use[k] = "_" + suffix
+        elif output_path.exists():
+            logger.info(f"Rebuilding datalist template at {output_path!r}")
+        else:
+            logger.info(f"Creating new datalist template at {output_path!r}")
 
         # Scan subject directories and categorize PRL vs lesion-only
-        subject_folder_list = []
-        total_prl = 0
+        subject_folders = {}
+        lesion_count_tables = []
         for subid in self.subjects:
             prl_folders = []
             lesion_folders = []
@@ -233,11 +348,13 @@ class Dataset:
             prl_labels = {
                 int(self.prl_df.loc[subid, f"PRL{i}_label"])
                 for i in range(1, 21)
-                if self.prl_df.loc[subid, f"confidence.{i-1}"] in ["definite", "probable"]
+                if self.prl_df.loc[subid, f"confidence.{i - 1}"]
+                in ["definite", "probable"]
             }
 
             folders = [
-                Path(item.path) for item in os.scandir(subject_root)
+                Path(item.path)
+                for item in os.scandir(subject_root)
                 if item.is_dir() and re.match(r"^\d+", item.name)
             ]
             for folder in folders:
@@ -251,220 +368,42 @@ class Dataset:
                     # lesion_folders.append((folder, subid, index))
                     lesion_folders.append((folder, index))
 
-            subject_folder_list.append((
-                subid, 
-                prl_folders, 
-                lesion_folders
-            ))
-            total_prl += len(prl_folders)
+            subject_folders[subid] = (prl_folders, lesion_folders)
+            lesion_count_tables.append((subid, len(prl_folders), len(lesion_folders)))
 
-        from itertools import combinations
-
-        # Each subject record:
-        # (subid, prl_folders, lesion_folders)
-
-        rng = np.random.default_rng(42)
-
-        def counts(subject):
-            _, prls, lesions = subject
-            return len(prls), len(lesions)
-
-
-        def subject_counts(subject):
-            """Return counts in order: PRLs, subjects, non-PRL lesions."""
-            return np.array([
-                len(subject[1]),
-                1,
-                len(subject[2]),
-            ], dtype=float)
-
-
-        def imbalance_score(loads, targets, weights):
-            """Weighted sum of squared relative deviations from targets."""
-            return np.sum(
-                weights * ((loads - targets) / targets)**2
-            )
-
-
-        # --------------------------------------------------
-        # Stage 1: Select test subjects
-        # --------------------------------------------------
-
-        n_subjects = len(subject_folder_list)
-        n_test_subjects = round(n_subjects * self.test_split)
-
-        total_prls = sum(len(s[1]) for s in subject_folder_list)
-        total_lesions = sum(len(s[2]) for s in subject_folder_list)
-
-        target_test_prls = total_prls * self.test_split
-        target_test_lesions = total_lesions * self.test_split
-
-        # Exhaustive search is feasible for ~24 subjects.
-        best_score = float("inf")
-        best_indices = None
-
-        for indices in combinations(range(n_subjects), n_test_subjects):
-            test_prls = sum(len(subject_folder_list[i][1]) for i in indices)
-            test_lesions = sum(len(subject_folder_list[i][2]) for i in indices)
-
-            score = (
-                3.0 * ((test_prls - target_test_prls) / max(target_test_prls, 1))**2
-                + 1.0 * ((test_lesions - target_test_lesions) / max(target_test_lesions, 1))**2
-            )
-
-            if score < best_score:
-                best_score = score
-                best_indices = set(indices)
-
-        test_fold_subjects = [
-            s for i, s in enumerate(subject_folder_list)
-            if i in best_indices
-        ]
-
-        train_subjects = [
-            s for i, s in enumerate(subject_folder_list)
-            if i not in best_indices
-        ]
-
-
-        # --------------------------------------------------
-        # Stage 2: Assign training folds
-        # --------------------------------------------------
-
-        def assign_folds(
-            subjects,
-            n_folds,
-            rng,
-            weights=(3.0, 2.0, 1.0),
-            n_restarts=200,
-        ):
-            weights = np.asarray(weights, dtype=float)
-
-            counts = np.array([
-                subject_counts(s) for s in subjects
-            ])
-
-            targets = np.maximum(counts.sum(axis=0) / n_folds, 1.0)
-
-            best_score = np.inf
-            best_folds = None
-
-            for _ in range(n_restarts):
-
-                ordered_subjects = list(subjects)
-                rng.shuffle(ordered_subjects)
-                ordered_subjects.sort(
-                    key=lambda s: len(s[1]),
-                    reverse=True,
-                )
-
-                folds = [[] for _ in range(n_folds)]
-                loads = np.zeros((n_folds, 3))
-
-                for subject in ordered_subjects:
-                    contribution = subject_counts(subject)
-
-                    # Evaluate the change in objective from adding
-                    # this subject to each candidate fold.
-                    scores = (
-                        np.sum(
-                            weights * (
-                                (loads + contribution - targets) / targets
-                            )**2,
-                            axis=1,
-                        )
-                        - np.sum(
-                            weights * (
-                                (loads - targets) / targets
-                            )**2,
-                            axis=1,
-                        )
-                    )
-
-                    k = int(np.argmin(scores))
-
-                    folds[k].append(subject)
-                    loads[k] += contribution
-
-                score = imbalance_score(loads, targets, weights)
-
-                if score < best_score:
-                    best_score = score
-                    best_folds = folds
-
-            return {
-                k: group for k, group in enumerate(best_folds)
-            }
-
-
-        weights = (3.0, 2.0, 1.0)
-
-        fold_subjects = assign_folds(
-            train_subjects,
-            self.n_folds,
-            rng,
-            weights=weights,
+        fold_assignments = assignment_func(
+            lesion_count_tables, self.test_split, self.n_folds
         )
-
-        def _make_entry(folder, subid, index, case_type, suffix=""):
-            if len(suffix) > 0 and suffix[0] != "_":
-                suffix = "_" + suffix
-            rel = str(folder.relative_to(self.data_root))
-            if case_type == "PRL":
-                label = f"{rel}/{self.preprocess.prl_label_prefix}{suffix}_"
-            else:
-                label = f"{rel}/lesion_"
-            return {
-                "subid": subid, "lesion_index": index,
-                "image": f"{rel}/",
-                "label": label,
-                "case_type": case_type,
-            }
 
         datalist: dict[str, list] = {"training": [], "testing": []}
         label_types: dict[str, list] = {"prl_labels": [], "lesion_labels": []}
 
-        for fold, ith_fold_subjects in fold_subjects.items():
-            for subid, prl_folders, lesion_folders in ith_fold_subjects:
+        for fold, subid_list in fold_assignments.items():
+            split = "testing" if fold < 0 else "training"
+            for subid in subid_list:
+                prl_folders, lesion_folders = subject_folders[subid]
                 for folder, index in prl_folders:
-                    suffix = suffix_to_use.get(subid, "")
-                    entry = _make_entry(
-                        folder, subid, index, "PRL", suffix
-                    )
-                    entry['fold'] = fold
-                    datalist['training'].append(entry)
-                    label_types['prl_labels'].append(entry['label'])
+                    entry = self._make_template_datalist_entry(
+                        lesion_folder=folder,
+                        subid=subid,
+                        lesion_index=index,
+                        case_type="PRL",
+                        fold=fold,
+                    ).model_dump(mode="json")
+                    datalist[split].append(entry)
+                    label_types["prl_labels"].append(entry["label"])
 
                 for folder, index in lesion_folders:
-                    suffix = ""
-                    entry = _make_entry(
-                        folder, subid, index, "Lesion", suffix
-                    )
-                    entry['fold'] = fold
-                    datalist['training'].append(entry)
-                    label_types['lesion_labels'].append(entry['label'])
+                    entry = self._make_template_datalist_entry(
+                        lesion_folder=folder,
+                        subid=subid,
+                        lesion_index=index,
+                        case_type="Lesion",
+                        fold=fold,
+                    ).model_dump(mode="json")
+                    datalist[split].append(entry)
+                    label_types["lesion_labels"].append(entry["label"])
 
-
-        for subid, prl_folders, lesion_folders in test_fold_subjects:
-            for folder, index in prl_folders:
-                suffix = suffix_to_use.get(subid, "")
-                entry = _make_entry(
-                    folder, subid, index, "PRL", suffix
-                )
-                entry['fold'] = fold
-                datalist['testing'].append(entry)
-                label_types['prl_labels'].append(entry['label'])
-                
-            for folder, index in lesion_folders:
-                suffix = ""
-                entry = _make_entry(
-                    folder, subid, index, "Lesion", suffix
-                )
-                entry['fold'] = fold
-                datalist['testing'].append(entry)
-                label_types['lesion_labels'].append(entry['label'])
-        
-        
         with open(output_path, "w") as f:
             json.dump(datalist, f, indent=4)
 
@@ -472,6 +411,16 @@ class Dataset:
             json.dump(label_types, f, indent=4)
 
         return output_path
+
+    def create_datalist(
+        self,
+        data_root: Path | str,
+        preprocess_cfg: PreprocessingConfig,
+        save_name: str | None = None,
+        overwrite: bool = False,
+    ) -> Path | None:
+
+        pass
 
     def __repr__(self) -> str:
         pp = self.preprocess
@@ -498,12 +447,16 @@ class Dataset:
 
         # Resolve relative paths against dataset_home
         # TODO added this block before I added the ${PWD} token expansion to paths.py
-        #   consider maybe just keeping this little block here for backwards compatibility but 
-        #   making sure to always use ${PWD} to be explicit. OR I could update this block to 
+        #   consider maybe just keeping this little block here for backwards compatibility but
+        #   making sure to always use ${PWD} to be explicit. OR I could update this block to
         #   go through every key looking for values that look like they are relative path parts
         #   (e.g. anything with a file extension or anything with slashes), and resolving those
         for key in ("subjects", "suffix_to_use"):
-            if key in config and config[key] is not None and not Path(config[key]).is_absolute():
+            if (
+                key in config
+                and config[key] is not None
+                and not Path(config[key]).is_absolute()
+            ):
                 config[key] = str(dataset_home / config[key])
             else:
                 config[key] = None
@@ -511,55 +464,26 @@ class Dataset:
         return config
 
 
+def _make_datalist_entry(
+    image_path: os.PathLike,
+    label_path: os.PathLike,
+    subid: int | None = None,
+    lesion_index: int | None = None,
+    case_type: str | None = None,
+    **kwargs,
+):
+    return {
+        "subid": subid,
+        "lesion_index": lesion_index,
+        "case_type": case_type,
+        "image": str(image_path),
+        "label": str(label_path),
+        **kwargs,
+    }
+
+
 def _resolve_case_type(label_path: str) -> str:
     """Determine case type from the label filename."""
     if "prl" in Path(label_path).name:
         return "PRL"
     return "Lesion"
-
-
-class Subject:
-    """Lightweight handle for a single subject's paths and data.
-
-    Provides easy access to subject-level files and filtered cases
-    without loading everything upfront.
-    """
-
-    def __init__(self, subid: int, dataset: Dataset):
-        self.subid = subid
-        self.dataset = dataset
-        self.session = dataset.subject_session(subid)
-        self.dir = dataset.data_root / self.session
-
-    @cached_property
-    def bounding_boxes(self) -> list[tuple[int, list[int]]]:
-        """Parse bounding boxes for this subject at the dataset's expansion params."""
-        bbox_file = self.dir / f"lstai_bounding_boxes_{self.dataset.preprocess.suffix}.txt"
-        bounding_boxes = []
-        with open(bbox_file) as f:
-            for line in f:
-                parts = line.split()
-                index = int(parts[0])
-                coords = list(map(int, parts[1:]))
-                bounding_boxes.append((index, coords))
-        return bounding_boxes
-
-    @property
-    def cases(self) -> pd.DataFrame:
-        """All cases for this subject from the dataset."""
-        return self.dataset.cases.loc[self.subid]
-
-    def load_nifti(self, name: str):
-        """Load a top-level NIfTI from the subject directory.
-
-        Args:
-            name: Filename stem (e.g. 'flair', 'phase', 'lstai_lesion_index').
-                  '.nii.gz' is appended if not present.
-        """
-        import nibabel as nib
-        if not name.endswith(".nii.gz"):
-            name = f"{name}.nii.gz"
-        return nib.load(str(self.dir / name))
-
-    def __repr__(self) -> str:
-        return f"Subject({self.subid}, dir='{self.dir.name}')"

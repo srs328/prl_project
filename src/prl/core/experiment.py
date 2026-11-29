@@ -116,7 +116,7 @@ class Experiment:
         cfg = self.preprocess_config
         create_rois_for_subjects(
             subjects=self.dataset.subjects,
-            suffix_to_use=self.dataset.suffix_to_use,
+            suffix_to_use=self.dataset.rater_initials,
             prl_df=self.dataset.prl_df,
             data_root=self.dataset.data_root,
             expand_xy=cfg.expand_xy,
@@ -392,7 +392,7 @@ class Experiment:
                 f"setup [{self.run_dir.name}]: datalist_src missing, running preprocessing"
             )
             self.create_rois()
-            self.dataset.create_datalist()
+            self.dataset.create_datalist_template()
             self.prepare_data()
         logger.debug(
             f"setup [{self.run_dir.name}]: datalist check done ({time.perf_counter() - t0:.2f}s)"
