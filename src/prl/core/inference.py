@@ -286,7 +286,7 @@ def uncrop_predictions(
     data_root: Path,
     images: tuple[str, ...],
     run_id: str,
-    suffix: str = None,
+    suffix: str = "",
     infer_filepaths: dict = None,
     valid_indices: list|None = None
 ) -> Path:
@@ -384,10 +384,10 @@ def _derive_run_id(run_dir: Path, dataset_work_home: Path) -> str:
 
     E.g. run_dir = .../roi_train2/stage1_crop_lr_sweep/run1
          work_home = .../roi_train2
-         → "stage1_crop_lr_sweep_run1"
+         → "roi_train2_stage1_crop_lr_sweep_run1"
     """
     try:
-        rel = run_dir.relative_to(dataset_work_home)
+        rel = run_dir.relative_to(dataset_work_home.parent)
         return str(rel).replace(os.sep, "_")
     except ValueError:
         # Fallback: just use the run dir name

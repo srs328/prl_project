@@ -246,6 +246,7 @@ class Dataset:
         # Testing cases
         for item in template.get("testing", []):
             case_dir = self.data_root / item["image"]
+            item_label = item['label'].rstrip("_") + "_"
             rows.append(
                 {
                     "subid": item["subid"],
@@ -253,7 +254,7 @@ class Dataset:
                     "split": "testing",
                     "case_type": _resolve_case_type(item["label"]),
                     "image": case_dir / f"{image_prefix}{bbox_suffix}.nii.gz",
-                    "label": self.data_root / f"{item['label']}{bbox_suffix}.nii.gz",
+                    "label": self.data_root / f"{item_label}{bbox_suffix}.nii.gz",
                     "subject_dir": case_dir.parent,
                 }
             )
@@ -261,6 +262,7 @@ class Dataset:
         # Training cases (have a fold number)
         for item in template.get("training", []):
             case_dir = self.data_root / item["image"]
+            item_label = item['label'].rstrip("_") + "_"
             rows.append(
                 {
                     "subid": item["subid"],
@@ -268,7 +270,7 @@ class Dataset:
                     "split": f"fold{item['fold']}",
                     "case_type": _resolve_case_type(item["label"]),
                     "image": case_dir / f"{image_prefix}{bbox_suffix}.nii.gz",
-                    "label": self.data_root / f"{item['label']}{bbox_suffix}.nii.gz",
+                    "label": self.data_root / f"{item_label}{bbox_suffix}.nii.gz",
                     "subject_dir": case_dir.parent,
                 }
             )
