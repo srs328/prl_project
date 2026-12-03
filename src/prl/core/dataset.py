@@ -63,17 +63,24 @@ class Subject:
     without loading everything upfront.
     """
 
-    def __init__(self, subid: int, dataset: Dataset):
+    def __init__(self, data_root: Path, subid: int, sesid: int, bb_suffix: str):
         self.subid = subid
-        self.dataset = dataset
-        self.session = dataset.get_subject_session(subid)
-        self.dir = dataset.data_root / self.session
+        self.sesid = sesid
+        self.session = f"sub{subid}-{sesid}"
+        self.dir = data_root / self.session
+        self.data_root = data_root
+        self.bb_suffix = bb_suffix
+
+    @property
+    def bids_path(self) -> Path:
+        return Path(f"sub-ms{self.subid}/ses-{self.sesid}")
+
 
     @cached_property
     def bounding_boxes(self) -> list[tuple[int, list[int]]]:
         """Parse bounding boxes for this subject at the dataset's expansion params."""
         bbox_file = (
-            self.dir / f"lstai_bounding_boxes_{self.dataset.preprocess.suffix}.txt"
+            self.dir / f"lstai_bounding_boxes_{self.bb_suffix}.txt"
         )
         bounding_boxes = []
         with open(bbox_file) as f:
@@ -84,10 +91,6 @@ class Subject:
                 bounding_boxes.append((index, coords))
         return bounding_boxes
 
-    @property
-    def cases(self) -> pd.DataFrame:
-        """All cases for this subject from the dataset."""
-        return self.dataset.cases.loc[self.subid]
 
     def load_nifti(self, name: str):
         """Load a top-level NIfTI from the subject directory.
@@ -145,6 +148,7 @@ class Dataset:
         # Parse defaults
         defaults = config.get("defaults", {})
         self.prl_label_prefix = defaults.get("prl_label_prefix", "prl_label")
+        self.label_prefix = defaults.get("label_prefix", "lesion")
         preprocess_defaults = defaults.get("preprocessing", {})
         self.default_preprocess = PreprocessingConfig(
             images=preprocess_defaults.get("images", DEFAULT_IMAGES),
@@ -233,6 +237,7 @@ class Dataset:
             initials = "_" + initials
         return initials
 
+
     # this should be updated to use the DatalistEntry basemodel. then it can add the additional columns, maybe
     # using another pydatic model like `DatalistCase`
     def _build_cases_df(self) -> pd.DataFrame:
@@ -247,12 +252,15 @@ class Dataset:
         for item in template.get("testing", []):
             case_dir = self.data_root / item["image"]
             item_label = item['label'].rstrip("_") + "_"
+            case_type = item.get("case_type", None)
+            if case_type is None:
+                case_type = _resolve_case_type(item["label"])
             rows.append(
                 {
                     "subid": item["subid"],
                     "lesion_index": item["lesion_index"],
                     "split": "testing",
-                    "case_type": _resolve_case_type(item["label"]),
+                    "case_type": case_type,
                     "image": case_dir / f"{image_prefix}{bbox_suffix}.nii.gz",
                     "label": self.data_root / f"{item_label}{bbox_suffix}.nii.gz",
                     "subject_dir": case_dir.parent,
@@ -263,12 +271,15 @@ class Dataset:
         for item in template.get("training", []):
             case_dir = self.data_root / item["image"]
             item_label = item['label'].rstrip("_") + "_"
+            case_type = item.get("case_type", None)
+            if case_type is None:
+                case_type = _resolve_case_type(item["label"])
             rows.append(
                 {
                     "subid": item["subid"],
                     "lesion_index": item["lesion_index"],
                     "split": f"fold{item['fold']}",
-                    "case_type": _resolve_case_type(item["label"]),
+                    "case_type": case_type,
                     "image": case_dir / f"{image_prefix}{bbox_suffix}.nii.gz",
                     "label": self.data_root / f"{item_label}{bbox_suffix}.nii.gz",
                     "subject_dir": case_dir.parent,
@@ -284,16 +295,22 @@ class Dataset:
 
     def get_subject_session(self, subid) -> str:
         return f"sub{subid}-{self.prl_df.loc[subid, 'date_mri']}"
+    
 
     def get_subject(self, subid) -> Subject:
         """Get a Subject handle for a given subject ID."""
-        return Subject(subid, self)
+        return Subject(
+            data_root = self.data_root,
+            subid=subid, 
+            sesid=int(self.prl_df.loc[subid, 'date_mri']), 
+            bb_suffix=self.preprocess.suffix
+        )
 
     def _make_template_datalist_entry(
         self, lesion_folder: str, subid: int, lesion_index: int, case_type: str, fold: int
     ) -> DatalistAbstractEntry:
         """If I want to add extra metadata for each entry, I can edit this"""
-        label_prefix = "lesion_"
+        label_prefix = self.label_prefix
         if case_type == "PRL":
             label_prefix = self.prl_label_prefix + self.get_rater_suffix(subid)
         rel = lesion_folder.relative_to(self.data_root)
@@ -488,3 +505,54 @@ def _resolve_case_type(label_path: str) -> str:
     if "prl" in Path(label_path).name:
         return "PRL"
     return "Lesion"
+
+
+# old version which depended on dataset. keep it in case something breaks without it
+class Subject2:
+    """Lightweight handle for a single subject's paths and data.
+
+    Provides easy access to subject-level files and filtered cases
+    without loading everything upfront.
+    """
+
+    def __init__(self, subid: int, dataset: Dataset):
+        self.subid = subid
+        self.dataset = dataset
+        self.session = dataset.get_subject_session(subid)
+        self.dir = dataset.data_root / self.session
+
+    @cached_property
+    def bounding_boxes(self) -> list[tuple[int, list[int]]]:
+        """Parse bounding boxes for this subject at the dataset's expansion params."""
+        bbox_file = (
+            self.dir / f"lstai_bounding_boxes_{self.dataset.preprocess.suffix}.txt"
+        )
+        bounding_boxes = []
+        with open(bbox_file) as f:
+            for line in f:
+                parts = line.split()
+                index = int(parts[0])
+                coords = list(map(int, parts[1:]))
+                bounding_boxes.append((index, coords))
+        return bounding_boxes
+
+    @property
+    def cases(self) -> pd.DataFrame:
+        """All cases for this subject from the dataset."""
+        return self.dataset.cases.loc[self.subid]
+
+    def load_nifti(self, name: str):
+        """Load a top-level NIfTI from the subject directory.
+
+        Args:
+            name: Filename stem (e.g. 'flair', 'phase', 'lstai_lesion_index').
+                  '.nii.gz' is appended if not present.
+        """
+        import nibabel as nib
+
+        if not name.endswith(".nii.gz"):
+            name = f"{name}.nii.gz"
+        return nib.load(str(self.dir / name))
+
+    def __repr__(self) -> str:
+        return f"Subject({self.subid}, dir='{self.dir.name}')"

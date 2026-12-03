@@ -293,6 +293,7 @@ def binary_segmentation_metrics(
         return num / den if den != 0 else zero_division
 
     dice = safe_div(2 * TP, 2 * TP + FP + FN)
+    iou = safe_div(TP, FP + FN + TP)
     precision = safe_div(TP, TP + FP)
     sensitivity = safe_div(TP, TP + FN)
     recall = sensitivity
@@ -300,6 +301,7 @@ def binary_segmentation_metrics(
     npv = safe_div(TN, TN + FN)
     accuracy = safe_div(TP + TN, TP + FP + TN + FN)
     f1 = safe_div(2 * precision * recall, precision + recall)
+    #voxel_count = 
 
     hausdorff, hausdorff95 = _hausdorff_metrics(
         manual_pos,
@@ -311,6 +313,7 @@ def binary_segmentation_metrics(
 
     return {
         "dice": dice,
+        "iou": iou,
         "f1": f1,
         "tp": int(TP),
         "fp": int(FP),

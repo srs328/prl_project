@@ -345,7 +345,7 @@ def _analyze_subject_prl(
     if lesion_indices is None:
         lesion_indices = subject_cases.index
 
-    index_volume, boxes = _load_subject_geometry(dataset.subject(subid))
+    index_volume, boxes = _load_subject_geometry(dataset.get_subject(subid))
     subject_stats = []
     subject_data = []
     label_suffixes = {"inference": "infer", "label": "truth"}
