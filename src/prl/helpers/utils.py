@@ -2,7 +2,7 @@ import os
 import pickle
 from pathlib import Path
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import nibabel as nib
 import numpy as np
@@ -202,7 +202,7 @@ def assign_prl_folds(
     *,
     subject_col: str = "subid",
     target_col: str = "case_type",
-    positive_label: str = "PRL",
+    positive_label: Any = "PRL",
     random_state: int = 42,
 ) -> pd.Series:
     """Return a 1-based fold ID per row, balancing PRL counts across folds."""
@@ -228,8 +228,8 @@ def assign_prl_folds(
 
     for subject, row in subjects.iterrows():
         fold = min(range(n_splits), key=loads.__getitem__)
-        n_prl, n_lesions, n_subjects = loads[fold]
-        loads[fold] = (n_prl + row.n_prl, n_lesions + row.n_lesions, n_subjects + 1)
+        n_prl, n_subjects, n_lesions  = loads[fold]
+        loads[fold] = (n_prl + row.n_prl, n_subjects + 1, n_lesions + row.n_lesions)
         subject_fold[subject] = fold + 1
 
     return df[subject_col].map(subject_fold).astype(int).rename("fold")

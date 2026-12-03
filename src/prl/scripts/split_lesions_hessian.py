@@ -292,6 +292,6 @@ for subid, row in prl_data.iterrows():
     )
     split_index_path = work_dir / svname
     copy_path = other_work_dir / svname
+    nib.save(split_img, split_index_path)
     shutil.copy2(split_index_path, copy_path)
-    # nib.save(split_img, split_index_path)
 # %%

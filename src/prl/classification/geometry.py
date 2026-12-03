@@ -17,7 +17,11 @@ from __future__ import annotations
 import numpy as np
 from scipy.spatial import ConvexHull
 from scipy import ndimage
+from skimage.segmentation import watershed
+from pathlib import Path
 
+import numpy.typing as npt
+import nibabel as nib
 
 def get_convex_hull(
     mask: np.ndarray, voxel_sizes: tuple[float, ...] | None = None
@@ -172,3 +176,177 @@ def lesion_pmap_features(rim_mask: np.ndarray, lesion_pmap: np.ndarray) -> dict:
     hull = get_convex_hull(rim_mask)
     features = {}
     return features
+
+
+def extract_all_rim_features(
+    lesion_index: np.ndarray, voxel_sizes: tuple[float, float, float]
+) -> list[dict[str, float | None]]:
+    """Extracts PCA, radial, and convex hull features for all labels in one pass."""
+    # 1. Extract all foreground coordinates and labels in one O(N) pass
+    coords = np.argwhere(lesion_index > 0)
+    if len(coords) == 0:
+        return {}
+
+    labels = lesion_index[coords[:, 0], coords[:, 1], coords[:, 2]]
+
+    # 2. Group coordinates by label
+    order = np.argsort(labels)
+    sorted_labels = labels[order]
+    sorted_coords = coords[order]
+
+    unique_labels, split_indices = np.unique(sorted_labels, return_index=True)
+    coord_groups = np.split(sorted_coords, split_indices[1:])
+
+    voxel_scale = np.asarray(voxel_sizes, dtype=np.float64)
+    results = []
+
+    for label_id, pts in zip(unique_labels, coord_groups):
+        n_pts = len(pts)
+        pts_float = pts.astype(np.float64, copy=False)
+
+        # --- Radial Metrics (replaces ndimage.center_of_mass) ---
+        # For a binary mask, center_of_mass is simply pts.mean(axis=0)
+        centroid = pts_float.mean(axis=0)
+        centered = pts_float - centroid
+        dists = np.linalg.norm(centered, axis=1)
+
+        mean_r = float(dists.mean())
+        std_r = float(dists.std())
+        radial = {
+            "mean_radius": mean_r,
+            "std_radius": std_r,
+            "min_radius": float(dists.min()),
+            "max_radius": float(dists.max()),
+            "radial_cv": std_r / mean_r if mean_r > 0 else np.nan,
+        }
+
+        # --- PCA Features (replaces sklearn.decomposition.PCA) ---
+        # np.linalg.svd on centered coords produces the exact same singular values
+        if n_pts < 3:
+            pca_feats = {
+                "pca_size": np.nan,
+                "pca_sphericity": np.nan,
+                "pca_planarity": np.nan,
+                "pca_linearity": np.nan,
+            }
+        else:
+            # svd returns singular values sorted descending automatically
+            s = np.linalg.svd(centered, compute_uv=False)
+            s0 = s[0]
+            pca_feats = {
+                "pca_size": float(s.sum()),
+                "pca_sphericity": float(s[2] / s0) if s0 > 0 else np.nan,
+                "pca_planarity": float((s[1] - s[2]) / s0) if s0 > 0 else np.nan,
+                "pca_linearity": float((s0 - s[1]) / s0) if s0 > 0 else np.nan,
+            }
+
+        # --- Convex Hull Volume ---
+        if n_pts < 4:
+            hull_vol = None
+        else:
+            try:
+                hull_vol = float(ConvexHull(pts_float * voxel_scale).volume)
+            except Exception:
+                hull_vol = None
+
+        results.append({
+            "rim_id": int(label_id),
+            **pca_feats,
+            **radial,
+            "convex_hull_volume": hull_vol,
+            "n_voxels": n_pts
+        })
+
+        #TODO Check the gemini suggested for rim surface area
+
+    return results
+
+
+def get_rim_units(
+    inferred_seg: Path | np.ndarray,
+    lesion_index: Path | np.ndarray,
+    prob_map: Path | np.ndarray
+) -> npt.NDArray[np.int32]:
+    if isinstance(inferred_seg, Path):
+        seg_img = nib.load(inferred_seg)
+        inferred_seg = np.asanyarray(seg_img.dataobj, dtype=np.int32)
+    if isinstance(lesion_index, Path):
+        lesion_index_img = nib.load(lesion_index)
+        lesion_index = np.asanyarray(lesion_index_img.dataobj, dtype=np.int32)
+    if isinstance(prob_map, Path):
+        prob_map = np.asanyarray(nib.load(prob_map).dataobj)
+    
+    rim_mask = inferred_seg == 2
+    inferred_lesion_mask = inferred_seg == 1
+
+    lesion_mask = lesion_index > 0
+
+    struc_26 = ndimage.generate_binary_structure(3, 3)
+    struc_6 = ndimage.generate_binary_structure(3, 1)
+
+    rim_units = np.zeros_like(rim_mask, dtype=np.int32)
+    max_lst_id = int(lesion_index.max())
+
+    # --- PASS 1: Assign rim voxels to LST-AI ground-truth lesion instances ---
+    active_p1 = lesion_mask | rim_mask
+    if np.any(active_p1):
+        bbox = ndimage.find_objects(active_p1.astype(np.uint8))[0]
+        padded = tuple(
+            slice(max(0, s.start - 1), min(dim, s.stop + 1))
+            for s, dim in zip(bbox, rim_mask.shape)
+        )
+
+        sub_combined = ndimage.binary_dilation(lesion_mask[padded], structure=struc_26) | rim_mask[padded]
+        sub_units = watershed(
+            -prob_map[padded],
+            markers=lesion_index[padded],
+            mask=sub_combined,
+            connectivity=struc_26,
+        )
+        rim_units[padded] = np.where(rim_mask[padded], sub_units, 0)
+
+    # --- PASS 2: Assign remaining unassigned rim voxels via inferred_lesion_mask ---
+    unassigned_rim = rim_mask & (rim_units == 0)
+    next_id = max_lst_id + 1
+
+    if np.any(unassigned_rim):
+        # Exclude LST-AI lesions so inferred cores cannot bridge into LST-AI territory
+        novel_inferred_cores = inferred_lesion_mask & ~lesion_mask
+        active_p2 = novel_inferred_cores | unassigned_rim
+
+        bbox2 = ndimage.find_objects(active_p2.astype(np.uint8))[0]
+        padded2 = tuple(
+            slice(max(0, s.start - 1), min(dim, s.stop + 1))
+            for s, dim in zip(bbox2, rim_mask.shape)
+        )
+
+        sub_cores = novel_inferred_cores[padded2]
+        sub_unassigned = unassigned_rim[padded2]
+
+        # Connected components of novel inferred lesion cores become new markers
+        core_labels, n_cores = ndimage.label(sub_cores, structure=struc_6)
+        if n_cores > 0:
+            core_markers = np.where(core_labels > 0, core_labels + max_lst_id, 0)
+            # Elevation: 0 inside cores, increasing outward by Euclidean distance
+            dist_surface = ndimage.distance_transform_edt(~sub_cores)
+            sub_mask_p2 = ndimage.binary_dilation(sub_cores, structure=struc_26) | sub_unassigned
+
+            sub_units_p2 = watershed(
+                dist_surface,
+                markers=core_markers,
+                mask=sub_mask_p2,
+                connectivity=struc_26,
+            )
+            assigned_p2 = np.where(sub_unassigned, sub_units_p2, 0)
+            rim_units[padded2] += assigned_p2
+            next_id = max_lst_id + n_cores + 1
+
+        # --- PASS 3 (Optional): Catch pure orphan rim islands with no core at all ---
+        still_unassigned = rim_mask & (rim_units == 0)
+        if np.any(still_unassigned):
+            orphan_labels, n_orphans = ndimage.label(still_unassigned, structure=struc_26)
+            rim_units[still_unassigned] = orphan_labels[still_unassigned] + (next_id - 1)
+
+    if not np.array_equal((rim_units > 0), (rim_mask > 0)):
+        raise ValueError("Rim units missing voxels from predicted rim mask")
+    return rim_units, np.unique(lesion_index)
