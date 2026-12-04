@@ -349,4 +349,4 @@ def get_rim_units(
 
     if not np.array_equal((rim_units > 0), (rim_mask > 0)):
         raise ValueError("Rim units missing voxels from predicted rim mask")
-    return rim_units, np.unique(lesion_index)
+    return rim_units, np.unique(lesion_index)[1:]
