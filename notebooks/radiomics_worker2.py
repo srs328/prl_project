@@ -42,15 +42,16 @@ def normalize_within_brain(image: sitk.Image, brain_mask: sitk.Image | None = No
     norm_img.CopyInformation(image)
     return norm_img
 
-def main(imageName, maskName, labels, subid):
+def main(imageName, maskName, labels, subid, prefix, brainmask):
     if (
         imageName is None or maskName is None
     ):  # Something went wrong, in this case PyRadiomics will also log an error
         print("Error getting testcase!")
         sys.exit()
-
+    subid = int(subid)
     orig_image = sitk.ReadImage(imageName)
     orig_mask = sitk.ReadImage(maskName)
+    brainmask = sitk.ReadImage(brainmask)
 
     applyLog = False
     applyWavelet = False
@@ -73,7 +74,7 @@ def main(imageName, maskName, labels, subid):
 
     if settings.get("normalize"):
         orig_image = imageoperations.normalizeImage(orig_image, **settings)
-    orig_image = normalize_within_brain(orig_image)
+    orig_image = normalize_within_brain(orig_image, brain_mask=brainmask)
     all_results = []    
     for label in tqdm(labels, total=len(labels)):
         # Setting for the feature calculation.
@@ -130,11 +131,11 @@ def main(imageName, maskName, labels, subid):
         results = {
             "subid": subid,
             "label": label,
-            **{f"firstOrder_{k}": float(v) for k,v in first_order_results.items()},
-            **{f"shape_{k}": float(v) for k,v in shape_results.items()},
-            **{f"glcm_{k}": float(v) for k,v in glcm_results.items()},
-            **{f"glrlm_{k}": float(v) for k,v in glrlm_results.items()},
-            **{f"glszm_{k}": float(v) for k,v in glszm_results.items()}
+            **{f"{prefix}_firstOrder_{k}": float(v) for k,v in first_order_results.items()},
+            **{f"{prefix}_shape_{k}": float(v) for k,v in shape_results.items()},
+            **{f"{prefix}_glcm_{k}": float(v) for k,v in glcm_results.items()},
+            **{f"{prefix}_glrlm_{k}": float(v) for k,v in glrlm_results.items()},
+            **{f"{prefix}_glszm_{k}": float(v) for k,v in glszm_results.items()}
         }
         all_results.append(results)
 
@@ -145,12 +146,12 @@ if __name__ == "__main__":
     imageName, maskName = sys.argv[1:3]
 
     labels_list = sys.argv[3]
-    subid = sys.argv[4]
+    subid = int(sys.argv[4])
     prefix = sys.argv[5]
-    output = sys.argv[6]
-    prefix = 
+    brainmask = sys.argv[6]
+    output = sys.argv[7]
     with open(labels_list, 'r') as f:
         labels = [int(line.strip()) for line in f.readlines()]
-    all_results = main(imageName, maskName, labels, subid)
+    all_results = main(imageName, maskName, labels, subid, prefix, brainmask)
     with open(output, 'w') as f:
         json.dump(all_results, f)

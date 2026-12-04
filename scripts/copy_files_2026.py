@@ -56,7 +56,7 @@ other_dataroot = [
 spreadsheet = "/home/srs-9/Projects/prl_project/resources/PRL_spreadsheet-lstai_update_label_reference.csv"
 prl_data = pd.read_csv(spreadsheet, index_col="subid")
 import shutil
-src_file = "t1.strip_b0_n4.nii.gz"
+src_file = "t1.strip_b0_mask.nii.gz"
 dst_file = src_file
 for subid, row in prl_data.iterrows():
     logger.info(f"Starting subject {subid}")
@@ -76,11 +76,12 @@ for subid, row in prl_data.iterrows():
     src = src_dir / src_file
 
     if not src.exists():
-        SH = "/home/srs-9/Projects/prl_project/scripts/n4_bias_correct.sh"
+        SH = "/home/srs-9/Projects/prl_project/scripts/binarize.sh"
         in_file = src_dir / "t1.strip_b0.nii.gz"
         if not in_file.exists():
             raise FileNotFoundError()
         subprocess.run(["bash", SH, str(in_file), str(src)], check=True)
+        # raise
 
     dst = dst_dir / dst_file
 
