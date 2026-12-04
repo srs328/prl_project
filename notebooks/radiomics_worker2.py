@@ -145,8 +145,10 @@ if __name__ == "__main__":
     imageName, maskName = sys.argv[1:3]
 
     labels_list = sys.argv[3]
-    output = sys.argv[4]
-    subid = sys.argv[5]
+    subid = sys.argv[4]
+    prefix = sys.argv[5]
+    output = sys.argv[6]
+    prefix = 
     with open(labels_list, 'r') as f:
         labels = [int(line.strip()) for line in f.readlines()]
     all_results = main(imageName, maskName, labels, subid)
