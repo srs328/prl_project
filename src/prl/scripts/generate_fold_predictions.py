@@ -119,7 +119,7 @@ def run_fold_inference(run_dir: Path, fold_num: int, datalist_path: Path,
 
         logger.info(f"Fold {fold_num} inference complete -> {fold_output_dir}")
 
-        return True
+        return fold_output_dir
 
     finally:
         # Clean up temporary datalist

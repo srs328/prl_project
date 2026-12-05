@@ -319,6 +319,7 @@ class Experiment:
         new inference files.
         """
         df = self.dataset.cases.copy()
+        logger.info("Finding inference cases")
         df["inference"] = df.apply(self._find_inference_path, axis=1)
         return df
 
@@ -355,7 +356,6 @@ class Experiment:
                 / split
                 / label_relative.with_name(image.name)
             )
-
         return inf_path if inf_path.exists() else None
 
     # --- Setup ---
@@ -551,6 +551,8 @@ class Experiment:
             Dict mapping fold number to "success" or error message.
         """
         from ..scripts.generate_fold_predictions import run_fold_inference
+        import nibabel as nib
+        import numpy as np
 
         output_dir = self.run_dir / "fold_predictions"
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -579,7 +581,79 @@ class Experiment:
                 logger.error(f"Error processing fold {fold_num}: {e}")
                 results[fold_num] = f"error: {e}"
 
+        logger.info("Before refresh cases")
         self.refresh_cases()
+        cases = self.cases
+        for subid, rows in cases.query("split != 'testing'").groupby(level="subid"):
+            logger.info(subid)
+            subject_dir = self.dataset.get_subject(subid).dir
+            suffix = "_val"
+            output_name = f"prl_inference_{self.id}{suffix}.nii.gz"
+
+            # Reference image for shape and affine
+            ref_img = nib.load(str(subject_dir / "flair.nii.gz"))
+            brain_shape = ref_img.shape[:3]
+            out_data = np.zeros(brain_shape, dtype=np.uint8)
+
+            # Parse bounding boxes
+            bbox_suffix = f"xy{self.preprocess_config.expand_xy}_z{self.preprocess_config.expand_z}"
+            bbox_file = subject_dir / f"lstai_bounding_boxes_{bbox_suffix}.txt"
+            bounding_boxes = []
+            with open(bbox_file) as f:
+                for line in f:
+                    parts = line.split()
+                    index = int(parts[0])
+                    coords = list(map(int, parts[1:]))
+                    bounding_boxes.append((index, coords))
+            # Build expected inference output filename
+            image_basenames = sorted(self.preprocess_config.images)
+            image_prefix = ".".join(image_basenames) + "_"
+            subject_rel = subject_dir.relative_to(self.dataset.data_root)
+
+            for index, coords in bounding_boxes:        
+                xmin, xsize, ymin, ysize, zmin, zsize = coords
+
+                # Find the inference output
+                infer_path = rows.loc[(subid, index), "inference"]
+
+                if not infer_path.exists():
+                    logger.warning(f"Inference output not found: {infer_path}")
+                    continue
+
+                crop_data = nib.load(str(infer_path)).get_fdata().astype(np.uint8)
+
+                # Handle clipping for negative start coords and brain boundary overflow.
+                # fslroi zero-pads when bbox extends outside the volume.
+                for dim, (start, size, brain_dim) in enumerate(
+                    zip(
+                        [xmin, ymin, zmin],
+                        [xsize, ysize, zsize],
+                        brain_shape,
+                    )
+                ):
+                    crop_start = max(0, -start)
+                    brain_start = max(0, start)
+                    usable = min(size - crop_start, brain_dim - brain_start)
+
+                    if dim == 0:
+                        cx0, bx0, nx = crop_start, brain_start, usable
+                    elif dim == 1:
+                        cy0, by0, ny = crop_start, brain_start, usable
+                    else:
+                        cz0, bz0, nz = crop_start, brain_start, usable
+
+                roi_slice = crop_data[cx0:cx0+nx, cy0:cy0+ny, cz0:cz0+nz]
+                np.maximum(
+                    out_data[bx0:bx0+nx, by0:by0+ny, bz0:bz0+nz],
+                    roi_slice,
+                    out=out_data[bx0:bx0+nx, by0:by0+ny, bz0:bz0+nz],
+                )
+
+            output_path = subject_dir / output_name
+            out_img = nib.Nifti1Image(out_data, ref_img.affine, ref_img.header)
+            nib.save(out_img, str(output_path))
+            logger.info(f"Saved uncropped prediction: {output_path}")
+
         return results
 
     # --- Class methods ---
