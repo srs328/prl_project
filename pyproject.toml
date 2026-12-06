@@ -37,6 +37,7 @@ dependencies = [
     "scikit-image",
     "pillow",
     "tifffile",
+    "nilearn",
 
     # Deep learning
     "torch>=2.8,<2.10",
