@@ -53,6 +53,7 @@ EXPERIMENT_KEYS = {
     "stage4": "stage4_sweep_dicece_wts",
     "stage5": "stage5_sweep_dicecewt_nbatch",
     "stage6": "stage6_sweep_dicece_wts",
+    "stage8": "stage8_push_epochs",
     "lambda_test": "test_dicece_lambda"
 }
 

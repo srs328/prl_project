@@ -556,6 +556,20 @@ def _infer_wrapper(kwargs):
     name = kwargs["subject_dir"].name
     result = infer_subject(**kwargs)
     return name, result
+
+
+@cli.command()
+@click.argument("run_dir", type=click.Path(exists=True, path_type=Path))    
+@click.option(
+    "--dataset",
+    "dataset_name",
+    type=str,
+    default=None,
+    help="Dataset name (auto-detected if omitted)",
+)
+def extract_features(run_dir, dataset_name):
+    from .classification import feature_extraction
+    feature_extraction.extract_all(run_dir, dataset_name=dataset_name)
         
 
 def analyze_wrapper(args):

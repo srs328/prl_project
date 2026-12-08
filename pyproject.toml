@@ -57,6 +57,7 @@ dependencies = [
 [project.scripts]
 prl = "prl.cli:cli"
 
+
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["prl", "prl.*"]

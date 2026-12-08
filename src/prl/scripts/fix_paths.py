@@ -44,6 +44,20 @@ def fix_paths(root: Path, old: str, new: str, dry_run: bool = False) -> int:
             print(f"Updated {yaml_path}")
         count += 1
 
+    for json_path in sorted(root.rglob("*.json")):
+        print(json_path)
+        text = json_path.read_text()
+        if old not in text:
+            continue
+
+        updated = text.replace(old, new)
+        if dry_run:
+            print(f"[DRY RUN] {json_path}")
+        else:
+            json_path.write_text(updated)
+            print(f"Updated {json_path}")
+        count += 1
+
     return count
 
 

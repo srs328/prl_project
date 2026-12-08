@@ -83,10 +83,13 @@ def main(imageName, maskName, labels, subid, prefix, brainmask):
         settings['label'] = label
 
         try:
-            bb, correctedMask = imageoperations.checkMask(orig_image, orig_mask, **settings)
-        except ValueError:
+            bb, correctedMask = imageoperations.checkMask(orig_image, orig_mask, correctMask=True, **settings)
+        except ValueError as e:
             all_results.append({"subid": subid, "label": label})
-            continue
+            if "mask has too few dimensions" in str(e) or "mask only contains 1 segmented voxel" in str(e) or "not present in mask" in str(e):
+                continue
+            else:
+                raise
         if correctedMask is not None:
             mask = correctedMask
         else:
