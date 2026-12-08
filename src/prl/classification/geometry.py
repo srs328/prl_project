@@ -363,7 +363,9 @@ def extract_all_rim_features(
             **radial,
             "convex_hull_volume": hull_vol,
             "n_rim_voxels": n_pts,
+            "rim_volume": n_pts*np.prod(voxel_scale),
             "n_lesion_voxels": n_lesion_pts,
+            "lesion_volume": n_lesion_pts*np.prod(voxel_scale),
             **surface_feats,
         })
 

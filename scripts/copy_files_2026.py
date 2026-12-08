@@ -47,7 +47,8 @@ LESION_INDEX = "lesion_index.nii.gz"
 import pandas as pd
 
 
-dataroot = Path("/media/smbshare/srs-9/thalamus_project/data")
+# dataroot = Path("/media/smbshare/srs-9/thalamus_project/data")
+dataroot = Path("/media/smbshare/srs-9/prl_datasets/3Tpioneer_bids")
 other_dataroot = [
     Path("/media/smbshare/srs-9/prl_project/inference_data"),
     Path("/media/smbshare/srs-9/prl_project/data")
@@ -56,12 +57,12 @@ other_dataroot = [
 spreadsheet = "/home/srs-9/Projects/prl_project/resources/PRL_spreadsheet-lstai_update_label_reference.csv"
 prl_data = pd.read_csv(spreadsheet, index_col="subid")
 import shutil
-src_file = "t1.strip_b0_mask.nii.gz"
-dst_file = src_file
+src_file = "lesion.t3m20/orig_lesion_index.nii.gz"
+dst_file = "orig_lesion_index.nii.gz"
 for subid, row in prl_data.iterrows():
     logger.info(f"Starting subject {subid}")
     sesid = row['date_mri']
-    src_dir = dataroot / f"sub{subid}-{sesid}"
+    src_dir = dataroot / f"sub-ms{subid}/ses-{sesid}"
     
     for d in other_dataroot:
         dst_dir = d / f"sub{subid}-{sesid}"
@@ -76,12 +77,12 @@ for subid, row in prl_data.iterrows():
     src = src_dir / src_file
 
     if not src.exists():
-        SH = "/home/srs-9/Projects/prl_project/scripts/binarize.sh"
-        in_file = src_dir / "t1.strip_b0.nii.gz"
-        if not in_file.exists():
-            raise FileNotFoundError()
-        subprocess.run(["bash", SH, str(in_file), str(src)], check=True)
-        # raise
+        # SH = "/home/srs-9/Projects/prl_project/scripts/binarize.sh"
+        # in_file = src_dir / "t1.strip_b0.nii.gz"
+        # if not in_file.exists():
+        #     raise FileNotFoundError()
+        # subprocess.run(["bash", SH, str(in_file), str(src)], check=True)
+        raise
 
     dst = dst_dir / dst_file
 
