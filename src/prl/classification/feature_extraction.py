@@ -171,6 +171,8 @@ def extract_subject(subid: int, subject_dir: Path, experiment_id: str, split: st
     df = pd.DataFrame.from_records(list(merged.values()), index="label")
     df['isPRL'] = False
     df.loc[prl_inds, 'isPRL'] = True
+    df['isLesion'] = False
+    df.loc[valid_lesion_ids, 'isLesion'] = True
     df.insert(0, "subid", subid)
     return df.reset_index()
 
