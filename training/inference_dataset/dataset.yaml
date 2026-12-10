@@ -3,6 +3,7 @@ data_root: /media/smbshare/srs-9/prl_project/inference_data
 # Data identity
 subjects: subjects.txt
 prl_df: ${PROJECT_ROOT}/resources/PRL_spreadsheet-lstai_update_label_reference.csv
+type: indexed
 # Fold/split config (used once to create datalist_template.json)
 n_folds: 5
 test_split: 1

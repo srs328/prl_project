@@ -136,6 +136,7 @@ class Dataset:
         self.dataset_home = config.get("dataset_home", PROJECT_ROOT / "training" / name)
         self.work_home = config.get("work_home", TRAIN_ROOT / name)
         self.data_root = Path(config.get("data_root", DATA_ROOT))
+        self.type = config.get("type", "segmented")
         self._config = config
 
         self.n_folds = config["n_folds"]

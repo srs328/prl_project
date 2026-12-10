@@ -22,7 +22,7 @@ dependencies = [
     "numpy",
     "scipy",
     "pandas",
-    "scikit-learn",
+    "scikit-learn==1.10.0",
     "statsmodels",
 
     # Visualization

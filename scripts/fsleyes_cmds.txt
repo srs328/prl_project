@@ -1,3 +1,9 @@
+fsleyes render --outfile "test.png" --size 800 800 --scene ortho -xh -yh -hs -hc -hl \
+    -vl 88.5 79.0 101.0 -zz 303 \
+    /media/smbshare/srs-9/prl_project/inference_data/sub1126-20170609/flair.nii.gz -ot volume \
+    /media/smbshare/srs-9/prl_project/inference_data/sub1126-20170609/phase.nii.gz -ot volume -dr -300 300 \
+    /media/smbshare/srs-9/prl_project/inference_data/sub1126-20170609/prl_inference_roi_train3_t1_stage6_sweep_dicece_wts_run1.nii.gz -ot label -l /media/smbshare/srs-9/prl_project/configs/fsleyes_prl.lut
+
 FOLD 4
 ------------------------------------------------------------
 fsleyes -xh -yh /mnt/z/srs-9/prl_project/data/sub1136-20171109/5/flair_xy20_z2.nii.gz -ot volume /mnt/z/srs-9/prl_project/data/sub1136-20171109/5/phase_xy20_z2.nii.gz -ot volume -dr -300 300 /mnt/z/srs-9/prl_project/data/sub1136-20171109/5/prl_label_CH_xy20_z2.nii.gz -ot label -l /mnt/z/srs-9/prl_project/configs/fsleyes_prl.lut
