@@ -18,11 +18,11 @@ dependencies = [
     "tqdm",
 
     # Scientific computing
-    "imbalanced-learn",
+    "imbalanced-learn==0.14.2",
     "numpy",
     "scipy",
     "pandas",
-    "scikit-learn==1.10.0",
+    "scikit-learn==1.9.1",
     "statsmodels",
 
     # Visualization
