@@ -30,6 +30,7 @@ dependencies = [
     "plotly",
     "nbformat>=4.2.0",
     "tabulate",
+    "seaborn",
 
     # Medical imaging
     "nibabel",
@@ -46,6 +47,8 @@ dependencies = [
     "einops",
     "pytorch-ignite",
     "tensorboard",
+    "torchio",
+    "lightning",
     "fire",
 
     # Utilities
