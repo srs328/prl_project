@@ -349,6 +349,9 @@ class Experiment:
                     f"{image.name.removesuffix('.nii.gz')}_ensemble.nii.gz"
                 )
             )
+            if not inf_path.exists():
+                check = list(label.parent.glob(f"*{self.id}*.nii.gz"))
+                inf_path = check[0] if len(check) > 0 else None
         else:
             inf_path = (
                 self.run_dir
